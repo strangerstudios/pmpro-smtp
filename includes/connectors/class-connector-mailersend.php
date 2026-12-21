@@ -64,6 +64,10 @@ class PMPRO_SMTP_Connector_Mailersend extends PMPRO_SMTP_Connector_Base {
 
 		if ( $is_html ) {
 			$body['html'] = $atts['message'];
+			$alt_body     = $this->get_alt_body( $atts );
+			if ( '' !== $alt_body ) {
+				$body['text'] = $alt_body;
+			}
 		} else {
 			$body['text'] = $atts['message'];
 		}
@@ -83,6 +87,8 @@ class PMPRO_SMTP_Connector_Mailersend extends PMPRO_SMTP_Connector_Base {
 			}
 		}
 
+		// MailerSend rejects list_unsubscribe and custom headers with HTTP 422 on
+		// Free, Hobby, and Starter plans, so those headers are intentionally omitted.
 		$attachments = $this->build_base64_attachments( $atts, array( 'filename' => 'filename', 'contents' => 'content' ) );
 		if ( ! empty( $attachments ) ) {
 			$body['attachments'] = $attachments;

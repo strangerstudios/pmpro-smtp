@@ -52,6 +52,20 @@ class PMPRO_SMTP_Connector_Mailgun extends PMPRO_SMTP_Connector_Base {
 		);
 	}
 
+	/**
+	 * Include Mailgun's Basic Auth pair ("api:<key>") alongside the raw API key for redaction.
+	 *
+	 * @return string[]
+	 */
+	public function get_secrets() {
+		$secrets = parent::get_secrets();
+		$api_key = (string) $this->get_setting( 'api_key', '' );
+		if ( strlen( $api_key ) >= 4 ) {
+			$secrets[] = 'api:' . $api_key;
+		}
+		return array_values( array_unique( $secrets ) );
+	}
+
 	public function send( array $atts ) {
 		$api_key = $this->get_setting( 'api_key' );
 		$domain  = $this->get_setting( 'domain' );
@@ -124,10 +138,11 @@ class PMPRO_SMTP_Connector_Mailgun extends PMPRO_SMTP_Connector_Base {
 			$request_body = $body;
 		}
 
+		$timeout  = function_exists( 'pmpro_smtp_get_timeout' ) ? pmpro_smtp_get_timeout() : 15;
 		$response = wp_safe_remote_post( $api_url, array(
 			'headers' => $request_headers,
 			'body'    => $request_body,
-			'timeout' => 15,
+			'timeout' => $timeout,
 		) );
 
 		return $this->handle_api_response( $response, 'Mailgun', array( 'message' ) );

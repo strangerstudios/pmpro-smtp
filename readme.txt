@@ -56,6 +56,33 @@ No. PMPro core continues to handle email logging.
 
 Yes. PMPro's email formatting — including the optional `email_header.html` / `email_footer.html` theme templates — is applied on both the `Custom SMTP` (PHPMailer) path and the API connector path.
 
+= Can I configure PMPro SMTP using wp-config.php constants? =
+
+Yes. Defining `PMPRO_SMTP_*` constants in `wp-config.php` overrides stored database settings at runtime, locks the corresponding fields on `Memberships > SMTP`, preserves existing database values on save, and never echoes constant-defined secrets into the HTML page source.
+
+Core constants:
+
+* `PMPRO_SMTP_PROVIDER` (alias: `PMPRO_SMTP_ACTIVE_CONNECTOR`) — Active connector slug (`generic`, `sendgrid`, `mailgun`, `postmark`, `brevo`, `resend`, `mailersend`, or `''`).
+* `PMPRO_SMTP_BACKUP_PROVIDER` (alias: `PMPRO_SMTP_BACKUP_CONNECTOR`) — Optional backup API connector slug.
+* `PMPRO_SMTP_TEST_MODE` — Boolean (`true` or `false`) to force Sandbox Mode on or off.
+* `PMPRO_SMTP_TIMEOUT` — Positive integer connection timeout in seconds (default `15`).
+
+Connector constants:
+
+* Custom SMTP (`generic`): `PMPRO_SMTP_GENERIC_HOST` (`PMPRO_SMTP_HOST`), `PMPRO_SMTP_GENERIC_PORT` (`PMPRO_SMTP_PORT`), `PMPRO_SMTP_GENERIC_ENCRYPTION` (`PMPRO_SMTP_ENCRYPTION`), `PMPRO_SMTP_GENERIC_AUTH` (`PMPRO_SMTP_AUTH`), `PMPRO_SMTP_GENERIC_USERNAME` (`PMPRO_SMTP_USERNAME`), `PMPRO_SMTP_GENERIC_PASSWORD` (`PMPRO_SMTP_PASSWORD`), `PMPRO_SMTP_GENERIC_FORCE_FROM_EMAIL` (`PMPRO_SMTP_FORCE_FROM_EMAIL`).
+* SendGrid: `PMPRO_SMTP_SENDGRID_API_KEY`
+* Mailgun: `PMPRO_SMTP_MAILGUN_REGION` (`us` or `eu`), `PMPRO_SMTP_MAILGUN_API_KEY`, `PMPRO_SMTP_MAILGUN_DOMAIN`
+* Postmark: `PMPRO_SMTP_POSTMARK_SERVER_TOKEN`
+* Brevo: `PMPRO_SMTP_BREVO_API_KEY`
+* Resend: `PMPRO_SMTP_RESEND_API_KEY`
+* MailerSend: `PMPRO_SMTP_MAILERSEND_API_TOKEN`
+
+= How do I adjust the SMTP connection timeout? =
+
+PMPro SMTP defaults to a 15-second timeout (`$phpmailer->Timeout` and `$phpmailer->getSMTPInstance()->Timelimit`) so blocked outbound SMTP ports do not hang PHP workers for 300 seconds. PHPMailer's `SMTP::data()` doubles `Timelimit` to 30 seconds by default while waiting for the end-of-message reply; sites routing through slow scanning or antivirus relays can raise the timeout using the `PMPRO_SMTP_TIMEOUT` constant or the `pmpro_smtp_timeout` filter:
+
+`add_filter( 'pmpro_smtp_timeout', function() { return 30; } );`
+
 == Changelog ==
 
 = 0.1.3 - 2026-11-19 =

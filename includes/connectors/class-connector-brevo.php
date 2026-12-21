@@ -62,6 +62,10 @@ class PMPRO_SMTP_Connector_Brevo extends PMPRO_SMTP_Connector_Base {
 
 		if ( $is_html ) {
 			$body['htmlContent'] = $atts['message'];
+			$alt_body            = $this->get_alt_body( $atts );
+			if ( '' !== $alt_body ) {
+				$body['textContent'] = $alt_body;
+			}
 		} else {
 			$body['textContent'] = $atts['message'];
 		}
@@ -79,6 +83,11 @@ class PMPRO_SMTP_Connector_Brevo extends PMPRO_SMTP_Connector_Base {
 			if ( ! empty( $reply ) ) {
 				$body['replyTo'] = $reply;
 			}
+		}
+
+		$list_unsubscribe_headers = $this->get_list_unsubscribe_headers( $headers );
+		if ( ! empty( $list_unsubscribe_headers ) ) {
+			$body['headers'] = $list_unsubscribe_headers;
 		}
 
 		$attachments = $this->build_base64_attachments( $atts, array( 'filename' => 'name', 'contents' => 'content' ) );

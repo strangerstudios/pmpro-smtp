@@ -140,20 +140,23 @@ function pmpro_smtp_ajax_send_test() {
 	}
 
 	if ( ! $result ) {
+		$secrets = pmpro_smtp_collect_secrets();
 		$message = ! empty( $debug['error'] ) ? $debug['error'] : __( 'WordPress could not send the test email.', 'pmpro-smtp' );
 		$details = ! empty( $debug['log'] ) ? implode( "\n", $debug['log'] ) : '';
 
-		$hint = '';
+		$message = pmpro_smtp_redact_secrets( $message, $secrets );
+		$details = pmpro_smtp_redact_smtp_debug( $details, $secrets );
+
+		$hint_context = array(
+			'connector' => $connector->get_name(),
+		);
 		if ( 'generic' === $connector->get_name() ) {
-			$settings = get_option( 'pmpro_smtp_connector_generic', array() );
-			if (
-				! empty( $settings['host'] ) &&
-				false !== stripos( $settings['host'], 'gmail.com' ) &&
-				false !== stripos( $message, 'authenticate' )
-			) {
-				$hint = __( 'Gmail and Google Workspace usually require an app password here, not your normal account password. If the account is managed by Google Workspace, app passwords may also need to be enabled by the Workspace admin.', 'pmpro-smtp' );
-			}
+			$hint_context['host']       = $connector->get_setting( 'host' );
+			$hint_context['port']       = (int) $connector->get_setting( 'port' );
+			$hint_context['encryption'] = $connector->get_setting( 'encryption', '' );
 		}
+
+		$hint = pmpro_smtp_get_error_hint( $message, $details, $hint_context );
 
 		wp_send_json_error(
 			array(

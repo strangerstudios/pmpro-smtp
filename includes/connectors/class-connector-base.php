@@ -76,15 +76,56 @@ abstract class PMPRO_SMTP_Connector_Base {
 	}
 
 	/**
-	 * Get a saved setting value for this connector.
+	 * Get a saved setting value for this connector, honoring wp-config.php constants.
 	 *
 	 * @param string $key
 	 * @param mixed  $default
 	 * @return mixed
 	 */
 	public function get_setting( $key, $default = '' ) {
+		if ( function_exists( 'pmpro_smtp_get_connector_setting' ) ) {
+			return pmpro_smtp_get_connector_setting( $this->get_name(), $key, $default );
+		}
+
 		$settings = get_option( 'pmpro_smtp_connector_' . $this->get_name(), array() );
 		return isset( $settings[ $key ] ) ? $settings[ $key ] : $default;
+	}
+
+	/**
+	 * Get secret credential strings configured for this connector, used for error redaction.
+	 *
+	 * @return string[]
+	 */
+	public function get_secrets() {
+		$secrets = array();
+		foreach ( $this->get_settings_fields() as $field ) {
+			if ( empty( $field['sensitive'] ) || empty( $field['key'] ) ) {
+				continue;
+			}
+			$value = $this->get_setting( $field['key'], '' );
+			if ( is_string( $value ) && strlen( $value ) >= 4 ) {
+				$secrets[] = $value;
+			}
+		}
+		return $secrets;
+	}
+
+	/**
+	 * Get the normalized plain-text alternative body for an HTML email, if provided.
+	 *
+	 * @param array $atts Email attributes.
+	 * @return string Clean plain-text alternative body, or empty string if unavailable.
+	 */
+	protected function get_alt_body( array $atts ) {
+		if ( ! isset( $atts['alt_body'] ) || ! is_string( $atts['alt_body'] ) ) {
+			return '';
+		}
+
+		if ( function_exists( 'pmpro_smtp_html_to_plain_text' ) ) {
+			return pmpro_smtp_html_to_plain_text( $atts['alt_body'] );
+		}
+
+		return trim( $atts['alt_body'] );
 	}
 
 	/**
@@ -405,10 +446,11 @@ abstract class PMPRO_SMTP_Connector_Base {
 	 * @return true|WP_Error
 	 */
 	protected function post_json( $url, array $headers, array $body, $label, array $error_keys ) {
+		$timeout  = function_exists( 'pmpro_smtp_get_timeout' ) ? pmpro_smtp_get_timeout() : 15;
 		$response = wp_safe_remote_post( $url, array(
 			'headers' => $headers,
 			'body'    => wp_json_encode( $body ),
-			'timeout' => 15,
+			'timeout' => $timeout,
 		) );
 
 		return $this->handle_api_response( $response, $label, $error_keys );
@@ -423,7 +465,21 @@ abstract class PMPRO_SMTP_Connector_Base {
 	 * @return true|WP_Error
 	 */
 	protected function handle_api_response( $response, $label, array $error_keys ) {
+		$secrets = $this->get_secrets();
+
 		if ( is_wp_error( $response ) ) {
+			if ( function_exists( 'pmpro_smtp_redact_secrets' ) && ! empty( $secrets ) && ! empty( $response->errors ) ) {
+				foreach ( $response->errors as $err_code => $messages ) {
+					if ( ! is_array( $messages ) ) {
+						continue;
+					}
+					foreach ( $messages as $index => $msg ) {
+						if ( is_string( $msg ) ) {
+							$response->errors[ $err_code ][ $index ] = pmpro_smtp_redact_secrets( $msg, $secrets );
+						}
+					}
+				}
+			}
 			return $response;
 		}
 
@@ -444,9 +500,12 @@ abstract class PMPRO_SMTP_Connector_Base {
 			}
 		}
 		$message = ! empty( $value ) ? $value : $body_response;
+		if ( function_exists( 'pmpro_smtp_redact_secrets' ) && ! empty( $secrets ) ) {
+			$message = pmpro_smtp_redact_secrets( (string) $message, $secrets );
+		}
 
 		return new WP_Error( 'pmpro_smtp_send_failed', sprintf(
-			/* translators: 1: HTTP response code, 2: error message from the provider */
+			/* translators: 1: provider name, 2: HTTP response code, 3: error message from the provider */
 			__( '%1$s error (%2$d): %3$s', 'pmpro-smtp' ),
 			$label,
 			$code,

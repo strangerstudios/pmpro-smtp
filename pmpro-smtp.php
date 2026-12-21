@@ -36,6 +36,12 @@ add_action( 'plugins_loaded', 'pmpro_smtp_load_textdomain' );
  * Load plugin includes.
  */
 function pmpro_smtp_includes() {
+	// Configuration, redaction, diagnostics, and conflict detection.
+	require_once PMPRO_SMTP_DIR . '/includes/config.php';
+	require_once PMPRO_SMTP_DIR . '/includes/redaction.php';
+	require_once PMPRO_SMTP_DIR . '/includes/error-hints.php';
+	require_once PMPRO_SMTP_DIR . '/includes/conflicts.php';
+
 	// Connectors.
 	require_once PMPRO_SMTP_DIR . '/includes/connectors/class-connector-base.php';
 	require_once PMPRO_SMTP_DIR . '/includes/connectors/class-connector-generic.php';

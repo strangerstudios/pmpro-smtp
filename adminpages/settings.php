@@ -46,6 +46,8 @@ function pmpro_smtp_settings_page() {
 			</div>
 		<?php endif; ?>
 
+		<?php pmpro_smtp_render_conflict_notice(); ?>
+
 		<nav class="pmpro-nav-primary" aria-labelledby="pmpro-smtp-menu">
 			<h2 id="pmpro-smtp-menu" class="screen-reader-text"><?php esc_html_e( 'Settings Sections', 'pmpro-smtp' ); ?></h2>
 			<ul>
@@ -75,14 +77,32 @@ function pmpro_smtp_settings_page() {
 	<?php
 }
 
+/**
+ * Render a badge/note indicating a setting is controlled by a wp-config.php constant.
+ *
+ * @param string $constant_name Defined PHP constant name.
+ * @return void
+ */
+function pmpro_smtp_render_constant_badge( $constant_name ) {
+	?>
+	<p class="description pmpro-smtp-constant-note">
+		<span class="pmpro-smtp-constant-badge"><?php esc_html_e( 'Defined in wp-config.php', 'pmpro-smtp' ); ?></span>
+		<code><?php echo esc_html( $constant_name ); ?></code>
+	</p>
+	<?php
+}
+
 // ============================================================================
 // Connection tab
 // ============================================================================
 
 function pmpro_smtp_render_connection_tab() {
-	$active_connector_key = get_option( 'pmpro_smtp_active_connector', '' );
-	$backup_connector_key = get_option( 'pmpro_smtp_backup_connector', '' );
-	$test_mode            = get_option( 'pmpro_smtp_test_mode', false );
+	$active_connector_key = pmpro_smtp_get_active_connector_key();
+	$backup_connector_key = pmpro_smtp_get_backup_connector_key();
+	$test_mode            = pmpro_smtp_is_test_mode();
+	$active_const         = pmpro_smtp_get_option_constant( 'active_connector' );
+	$backup_const         = pmpro_smtp_get_option_constant( 'backup_connector' );
+	$test_mode_const      = pmpro_smtp_get_option_constant( 'test_mode' );
 	$connectors           = pmpro_smtp_get_connectors();
 	// Seed the filters with the same defaults WordPress core uses so the
 	// displayed sender matches what is actually sent (and so PMPro's
@@ -133,20 +153,23 @@ function pmpro_smtp_render_connection_tab() {
 
 				<div class="pmpro-smtp-connector-grid">
 					<?php foreach ( $connectors as $key => $connector ) : ?>
-						<label class="pmpro-smtp-connector-card <?php echo ( $key === $active_connector_key ) ? 'is-selected' : ''; ?>">
-							<input type="radio" name="pmpro_smtp_active_connector" value="<?php echo esc_attr( $key ); ?>" <?php checked( $key, $active_connector_key ); ?> />
+						<label class="pmpro-smtp-connector-card <?php echo ( $key === $active_connector_key ) ? 'is-selected' : ''; ?><?php echo ( null !== $active_const ) ? ' is-disabled' : ''; ?>">
+							<input type="radio" name="pmpro_smtp_active_connector" value="<?php echo esc_attr( $key ); ?>" <?php checked( $key, $active_connector_key ); ?> <?php disabled( null !== $active_const ); ?> />
 							<span class="pmpro-smtp-connector-title"><?php echo esc_html( $connector->get_title() ); ?></span>
 						</label>
 					<?php endforeach; ?>
-					<label class="pmpro-smtp-connector-card <?php echo empty( $active_connector_key ) ? 'is-selected' : ''; ?>">
-						<input type="radio" name="pmpro_smtp_active_connector" value="" <?php checked( '', $active_connector_key ); ?> />
+					<label class="pmpro-smtp-connector-card <?php echo empty( $active_connector_key ) ? 'is-selected' : ''; ?><?php echo ( null !== $active_const ) ? ' is-disabled' : ''; ?>">
+						<input type="radio" name="pmpro_smtp_active_connector" value="" <?php checked( '', $active_connector_key ); ?> <?php disabled( null !== $active_const ); ?> />
 						<span class="pmpro-smtp-connector-title"><?php esc_html_e( 'None (WordPress default)', 'pmpro-smtp' ); ?></span>
 					</label>
 				</div>
 
+				<?php if ( null !== $active_const ) : ?>
+					<?php pmpro_smtp_render_constant_badge( $active_const ); ?>
+				<?php endif; ?>
+
 				<?php foreach ( $connectors as $key => $connector ) :
 					$fields = $connector->get_settings_fields();
-					$connector_settings = get_option( 'pmpro_smtp_connector_' . $key, array() );
 					?>
 					<div class="pmpro-smtp-connector-fields" id="pmpro-smtp-fields-<?php echo esc_attr( $key ); ?>" <?php echo ( $key !== $active_connector_key ) ? 'style="display:none;"' : ''; ?>>
 						<hr />
@@ -157,8 +180,10 @@ function pmpro_smtp_render_connection_tab() {
 						<table class="form-table">
 							<tbody>
 								<?php foreach ( $fields as $field ) :
-									$field_key = 'pmpro_smtp_connector_' . $key . '_' . $field['key'];
-									$saved_val = isset( $connector_settings[ $field['key'] ] ) ? $connector_settings[ $field['key'] ] : '';
+									$field_key   = 'pmpro_smtp_connector_' . $key . '_' . $field['key'];
+									$field_const = pmpro_smtp_get_connector_setting_constant( $key, $field['key'] );
+									$is_const    = ( null !== $field_const );
+									$saved_val   = pmpro_smtp_get_connector_setting( $key, $field['key'], '' );
 									?>
 									<tr>
 										<th scope="row">
@@ -166,16 +191,30 @@ function pmpro_smtp_render_connection_tab() {
 										</th>
 										<td>
 											<?php if ( 'select' === $field['type'] ) : ?>
-												<select name="<?php echo esc_attr( $field_key ); ?>" id="<?php echo esc_attr( $field_key ); ?>">
+												<select name="<?php echo esc_attr( $field_key ); ?>" id="<?php echo esc_attr( $field_key ); ?>" <?php disabled( $is_const ); ?>>
+													<?php if ( $is_const && '' !== $saved_val && ! array_key_exists( $saved_val, $field['options'] ) ) : ?>
+														<option value="<?php echo esc_attr( $saved_val ); ?>" selected="selected"><?php echo esc_html( $saved_val ); ?></option>
+													<?php endif; ?>
 													<?php foreach ( $field['options'] as $opt_val => $opt_label ) : ?>
 														<option value="<?php echo esc_attr( $opt_val ); ?>" <?php selected( $saved_val, $opt_val ); ?>><?php echo esc_html( $opt_label ); ?></option>
 													<?php endforeach; ?>
 												</select>
 											<?php elseif ( 'checkbox' === $field['type'] ) : ?>
 												<label>
-													<input type="checkbox" name="<?php echo esc_attr( $field_key ); ?>" id="<?php echo esc_attr( $field_key ); ?>" value="1" <?php checked( '1', $saved_val ); ?> />
+													<input type="checkbox" name="<?php echo esc_attr( $field_key ); ?>" id="<?php echo esc_attr( $field_key ); ?>" value="1" <?php checked( '1', $saved_val ); ?> <?php disabled( $is_const ); ?> />
 													<?php echo isset( $field['desc'] ) ? esc_html( $field['desc'] ) : ''; ?>
 												</label>
+											<?php elseif ( 'password' === $field['type'] && $is_const ) : ?>
+												<input
+													type="password"
+													name="<?php echo esc_attr( $field_key ); ?>"
+													id="<?php echo esc_attr( $field_key ); ?>"
+													value=""
+													placeholder="<?php echo esc_attr( str_repeat( "\xE2\x80\xA2", 12 ) ); ?>"
+													class="regular-text code"
+													autocomplete="off"
+													disabled="disabled"
+												/>
 											<?php elseif ( 'password' === $field['type'] ) : ?>
 												<input
 													type="text"
@@ -193,7 +232,11 @@ function pmpro_smtp_render_connection_tab() {
 													value="<?php echo esc_attr( $saved_val ); ?>"
 													placeholder="<?php echo isset( $field['placeholder'] ) ? esc_attr( $field['placeholder'] ) : ''; ?>"
 													class="regular-text"
+													<?php disabled( $is_const ); ?>
 												/>
+											<?php endif; ?>
+											<?php if ( $is_const ) : ?>
+												<?php pmpro_smtp_render_constant_badge( $field_const ); ?>
 											<?php endif; ?>
 											<?php if ( ! empty( $field['desc'] ) && 'checkbox' !== $field['type'] ) : ?>
 												<p class="description"><?php echo esc_html( $field['desc'] ); ?></p>
@@ -223,7 +266,7 @@ function pmpro_smtp_render_connection_tab() {
 						<tr>
 							<th scope="row"><label for="pmpro_smtp_backup_connector"><?php esc_html_e( 'Backup Provider', 'pmpro-smtp' ); ?></label></th>
 							<td>
-								<select name="pmpro_smtp_backup_connector" id="pmpro_smtp_backup_connector">
+								<select name="pmpro_smtp_backup_connector" id="pmpro_smtp_backup_connector" <?php disabled( null !== $backup_const ); ?>>
 									<option value=""><?php esc_html_e( '— None —', 'pmpro-smtp' ); ?></option>
 									<?php foreach ( $connectors as $key => $connector ) :
 										if ( $key === $active_connector_key || 'generic' === $key ) {
@@ -233,6 +276,9 @@ function pmpro_smtp_render_connection_tab() {
 										<option value="<?php echo esc_attr( $key ); ?>" <?php selected( $backup_connector_key, $key ); ?>><?php echo esc_html( $connector->get_title() ); ?></option>
 									<?php endforeach; ?>
 								</select>
+								<?php if ( null !== $backup_const ) : ?>
+									<?php pmpro_smtp_render_constant_badge( $backup_const ); ?>
+								<?php endif; ?>
 								<p class="description"><?php esc_html_e( 'Custom SMTP cannot be used as a backup provider.', 'pmpro-smtp' ); ?></p>
 							</td>
 						</tr>
@@ -255,9 +301,12 @@ function pmpro_smtp_render_connection_tab() {
 							<th scope="row"><?php esc_html_e( 'Enable Sandbox Mode', 'pmpro-smtp' ); ?></th>
 							<td>
 								<label>
-									<input type="checkbox" name="pmpro_smtp_test_mode" value="1" <?php checked( '1', $test_mode ); ?> />
+									<input type="checkbox" name="pmpro_smtp_test_mode" value="1" <?php checked( true, $test_mode ); ?> <?php disabled( null !== $test_mode_const ); ?> />
 									<?php esc_html_e( 'Prevent all emails from being delivered.', 'pmpro-smtp' ); ?>
 								</label>
+								<?php if ( null !== $test_mode_const ) : ?>
+									<?php pmpro_smtp_render_constant_badge( $test_mode_const ); ?>
+								<?php endif; ?>
 								<p class="description"><?php esc_html_e( 'When enabled, emails are intercepted and discarded — nothing is sent. Useful for staging and development environments. Disable before going live.', 'pmpro-smtp' ); ?></p>
 							</td>
 						</tr>
@@ -281,32 +330,47 @@ function pmpro_smtp_save_connection_settings() {
 	// phpcs:disable WordPress.Security.NonceVerification.Missing -- Only called from pmpro_smtp_settings_page() after wp_verify_nonce() on pmpro_smtp_settings_nonce.
 	$connectors = pmpro_smtp_get_connectors();
 
-	// Active connector.
-	$active = isset( $_POST['pmpro_smtp_active_connector'] ) ? sanitize_key( wp_unslash( $_POST['pmpro_smtp_active_connector'] ) ) : '';
-	if ( ! empty( $active ) && ! isset( $connectors[ $active ] ) ) {
-		$active = '';
+	// Active connector (preserve DB value when overridden in wp-config.php).
+	if ( pmpro_smtp_is_option_constant( 'active_connector' ) ) {
+		$effective_active = pmpro_smtp_get_active_connector_key();
+	} else {
+		$active = isset( $_POST['pmpro_smtp_active_connector'] ) ? sanitize_key( wp_unslash( $_POST['pmpro_smtp_active_connector'] ) ) : '';
+		if ( ! empty( $active ) && ! isset( $connectors[ $active ] ) ) {
+			$active = '';
+		}
+		update_option( 'pmpro_smtp_active_connector', $active );
+		$effective_active = $active;
 	}
-	update_option( 'pmpro_smtp_active_connector', $active );
 
-	// Backup connector. The UI already hides Generic and the active connector,
-	// but enforce both here so a crafted POST cannot select them (a backup equal
-	// to the primary would just retry the same failing provider).
-	$backup = isset( $_POST['pmpro_smtp_backup_connector'] ) ? sanitize_key( wp_unslash( $_POST['pmpro_smtp_backup_connector'] ) ) : '';
-	if ( ! empty( $backup ) && ( ! isset( $connectors[ $backup ] ) || 'generic' === $backup || $backup === $active ) ) {
-		$backup = '';
+	// Backup connector (preserve DB value when overridden in wp-config.php).
+	// The UI already hides Generic and the active connector, but enforce both
+	// here so a crafted POST cannot select them.
+	if ( ! pmpro_smtp_is_option_constant( 'backup_connector' ) ) {
+		$backup = isset( $_POST['pmpro_smtp_backup_connector'] ) ? sanitize_key( wp_unslash( $_POST['pmpro_smtp_backup_connector'] ) ) : '';
+		if ( ! empty( $backup ) && ( ! isset( $connectors[ $backup ] ) || 'generic' === $backup || $backup === $effective_active ) ) {
+			$backup = '';
+		}
+		update_option( 'pmpro_smtp_backup_connector', $backup );
 	}
-	update_option( 'pmpro_smtp_backup_connector', $backup );
 
-	// Sandbox mode.
-	update_option( 'pmpro_smtp_test_mode', isset( $_POST['pmpro_smtp_test_mode'] ) ? '1' : '0' );
+	// Sandbox mode (preserve DB value when overridden in wp-config.php).
+	if ( ! pmpro_smtp_is_option_constant( 'test_mode' ) ) {
+		update_option( 'pmpro_smtp_test_mode', isset( $_POST['pmpro_smtp_test_mode'] ) ? '1' : '0' );
+	}
 
 	// Per-connector settings.
 	foreach ( $connectors as $key => $connector ) {
 		$fields         = $connector->get_settings_fields();
 		$existing       = get_option( 'pmpro_smtp_connector_' . $key, array() );
-		$connector_data = $existing;
+		$connector_data = is_array( $existing ) ? $existing : array();
 
 		foreach ( $fields as $field ) {
+			// Skip constant-controlled fields so disabled inputs never wipe DB values
+			// and constant secrets are never persisted into the database.
+			if ( pmpro_smtp_is_connector_setting_constant( $key, $field['key'] ) ) {
+				continue;
+			}
+
 			$post_key = 'pmpro_smtp_connector_' . $key . '_' . $field['key'];
 
 			if ( 'checkbox' === $field['type'] ) {

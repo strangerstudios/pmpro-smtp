@@ -78,6 +78,28 @@ class PMPRO_SMTP_Connector_Generic extends PMPRO_SMTP_Connector_Base {
 	}
 
 	/**
+	 * Return SMTP password plus Basic Auth and SASL PLAIN credential combinations for redaction.
+	 *
+	 * @return string[]
+	 */
+	public function get_secrets() {
+		$secrets  = parent::get_secrets();
+		$username = (string) $this->get_setting( 'username', '' );
+		$password = (string) $this->get_setting( 'password', '' );
+
+		if ( strlen( $password ) >= 4 ) {
+			if ( '' !== $username ) {
+				$secrets[] = $username . ':' . $password;
+				$secrets[] = "\0" . $username . "\0" . $password;
+				$secrets[] = $username . "\0" . $username . "\0" . $password;
+			}
+			$secrets[] = "\0\0" . $password;
+		}
+
+		return array_values( array_unique( $secrets ) );
+	}
+
+	/**
 	 * Configure an existing PHPMailer instance with our SMTP settings.
 	 *
 	 * Runs on the phpmailer_init hook for every email (real and test) when the
@@ -98,10 +120,20 @@ class PMPRO_SMTP_Connector_Generic extends PMPRO_SMTP_Connector_Base {
 			return;
 		}
 
+		$timeout = function_exists( 'pmpro_smtp_get_timeout' ) ? pmpro_smtp_get_timeout() : 15;
+
 		$phpmailer->isSMTP();
 		$phpmailer->Host     = $host;
 		$phpmailer->Port     = $port ? $port : 587;
 		$phpmailer->SMTPAuth = $auth;
+		$phpmailer->Timeout  = $timeout;
+
+		if ( method_exists( $phpmailer, 'getSMTPInstance' ) ) {
+			$smtp = $phpmailer->getSMTPInstance();
+			if ( is_object( $smtp ) ) {
+				$smtp->Timelimit = $timeout;
+			}
+		}
 
 		if ( 'ssl' === $encryption ) {
 			$phpmailer->SMTPSecure = PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS;
